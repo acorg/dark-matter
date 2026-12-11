@@ -1231,11 +1231,18 @@ class ReadFilter:
     @param removeDescriptions: If C{True} remove the description (the part
         following the first whitespace) from read ids. The description is
         removed after applying the function specified by --idLambda (if any).
+    @param idRemapping: If not C{None}, a C{dict} mapping existing read ids to
+        new ids. A key may be a whole read id or just its first part (up to
+        but not including the first whitespace). In either case, if a key
+        matches, the entire read id (including any description) is replaced
+        by the corresponding value. A whole-id match takes precedence over a
+        first-part match. This remapping is applied before any other id
+        modification (e.g., via C{idLambda}, C{removeDescriptions},
+        C{upperId}, C{lowerId}).
     @param modifier: If not C{None}, a function that is passed a read
         and which either returns a read or C{None}. If it returns a read,
-        that read is passed through the filter. If it returns C{None},
-        the read is omitted. Such a function can be used to do customized
-        filtering, to change sequence ids, etc.
+        filtering continues on the returned read. If it returns C{None},
+        the read is omitted.
     @param randomSubset: If not C{None}, an C{int} giving the number of
         sequences that should be returned. These will be selected at
         random, using an algorithm that does a single pass over the data
@@ -1355,6 +1362,7 @@ class ReadFilter:
         removeDuplicatesById: bool = False,
         removeDuplicatesUseMD5: bool = False,
         removeDescriptions: bool = False,
+        idRemapping: dict[str, str] | None = None,
         modifier: Callable[[Read], Read | None] | None = None,
         randomSubset: int | None = None,
         trueLength: int | None = None,
@@ -1393,6 +1401,7 @@ class ReadFilter:
         self.removeGaps = removeGaps
         self.head = head
         self.removeDescriptions = removeDescriptions
+        self.idRemapping = idRemapping
         self.modifier = modifier
         self.randomSubset = randomSubset
         self.trueLength = trueLength
@@ -1567,8 +1576,7 @@ class ReadFilter:
         # There was a sequence number file, but it was empty, so no reads
         # will ever be accepted.
         emptySequenceNumbersFile = (
-            self._wantedSequenceNumbers is not None
-            and not self._wantedSequenceNumbers
+            self._wantedSequenceNumbers is not None and not self._wantedSequenceNumbers
         )
 
         self.alwaysFalse = self._initialAlwaysFalse or emptySequenceNumbersFile
@@ -1651,7 +1659,17 @@ class ReadFilter:
             if nFraction > self.maxNFraction:
                 return False
 
-        if self.titleFilter and self.titleFilter.accept(read.id) == TitleFilter.REJECT:
+        # After this line we use readId everywhere instead of looking up read.id
+        # repeatedly. So you need to be careful below to not use read.id. The exception
+        # is if the read instance has been completely changed due to some function call
+        # (e.g., calling an idLambda function), in which case you need to set the read's
+        # id before calling the function and after return, readId must be
+        # re-initialized.
+        #
+        # At the end of this function the read's ID is set to the value of readId.
+        readId = read.id
+
+        if self.titleFilter and self.titleFilter.accept(readId) == TitleFilter.REJECT:
             return False
 
         if (
@@ -1676,12 +1694,15 @@ class ReadFilter:
             self.sequencesSeen.add(sequence)
 
         if self.removeDuplicatesById:
-            if self.removeDuplicatesUseMD5:
-                id_ = md5(read.id.encode("UTF-8")).digest()
-            else:
-                id_ = read.id
+            id_ = (
+                md5(readId.encode("UTF-8")).digest()
+                if self.removeDuplicatesUseMD5
+                else readId
+            )
+
             if id_ in self.idsSeen:
                 return False
+
             self.idsSeen.add(id_)
 
         # Only from here on do we start possibly modifying the read.
@@ -1698,15 +1719,20 @@ class ReadFilter:
         elif self.lower:
             read.sequence = read.sequence.lower()
 
+        if self.idRemapping:
+            readId = self.idRemapping.get(
+                readId, self.idRemapping.get(readId.split(None, 1)[0], readId)
+            )
+
         if self.upperId:
-            read.id = read.id.upper()
+            readId = readId.upper()
 
         elif self.lowerId:
-            read.id = read.id.lower()
+            readId = readId.lower()
 
         if self.removeGaps:
             if read.quality is None:
-                read = read.__class__(read.id, read.sequence.replace("-", ""))
+                read = read.__class__(readId, read.sequence.replace("-", ""))
             else:
                 newSequence = []
                 newQuality = []
@@ -1714,16 +1740,15 @@ class ReadFilter:
                     if base != "-":
                         newSequence.append(base)
                         newQuality.append(quality)
-                read = read.__class__(
-                    read.id, "".join(newSequence), "".join(newQuality)
-                )
+                read = read.__class__(readId, "".join(newSequence), "".join(newQuality))
 
         if self.modifier:
-            modified = self.modifier(read)
-            if modified is None:
+            read.id = readId
+            read = self.modifier(read)
+            if read is None:
                 return False
             else:
-                read = modified
+                readId = read.id
 
         # We have to use 'is not None' in the following tests so the empty set
         # is processed properly.
@@ -1733,21 +1758,20 @@ class ReadFilter:
             read = read.newFromSites(self.removeSites, exclude=True)
 
         if self.idLambda:
-            newId = self.idLambda(read.id)
-            if newId is None:
+            readId = self.idLambda(readId)
+            if readId is None:
                 return False
-            else:
-                read.id = newId
 
         if self.readLambda:
-            newRead = self.readLambda(read)
-            if newRead is None:
+            read.id = readId
+            read = self.readLambda(read)
+            if read is None:
                 return False
             else:
-                read = newRead
+                readId = read.id
 
         if self.removeDescriptions:
-            read.id = read.id.split()[0]
+            readId = readId.split()[0]
 
         if self.setQuality:
             # Note that if this is a FASTA read (with no quality string) a quality
@@ -1760,6 +1784,8 @@ class ReadFilter:
             read = read.reverse()
         elif self.reverseComplement:
             read = read.reverseComplement()
+
+        read.id = readId
 
         self.yieldCount += 1
         return read

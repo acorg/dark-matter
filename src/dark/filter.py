@@ -634,6 +634,21 @@ def addFASTAEditingCommandLineOptions(parser: argparse.ArgumentParser) -> None:
     )
 
     parser.add_argument(
+        "--idRemappingFile",
+        metavar="FILENAME",
+        help=(
+            "The name of a TSV file, each line of which gives an existing "
+            "sequence id and its replacement id, separated by a TAB. An id "
+            "in the file may be the whole id of an input FASTA sequence or "
+            "just its first part (up to but not including the first "
+            "whitespace). Either way, if it matches, the entire input id "
+            "(including any description) is replaced by the given "
+            "replacement id. This remapping is applied before any other "
+            "id modification."
+        ),
+    )
+
+    parser.add_argument(
         "--idLambda",
         metavar="LAMBDA-FUNCTION",
         help=(
@@ -764,6 +779,24 @@ def parseFASTAEditingCommandLineOptions(
     removeGaps = args.removeGaps
     removeDescriptions = args.removeDescriptions
     truncateTitlesAfter = args.truncateTitlesAfter
+
+    idRemapping = {}
+    if args.idRemappingFile:
+        with open(args.idRemappingFile) as fp:
+            for lineNumber, line in enumerate(fp, start=1):
+                line = line.rstrip("\n")
+                if not line:
+                    continue
+                try:
+                    oldId, newId = line.split("\t")
+                except ValueError:
+                    raise ValueError(
+                        "ID remapping file %r line %d does not have the "
+                        "expected (old id, TAB, new id) format: %r"
+                        % (args.idRemappingFile, lineNumber, line)
+                    )
+                idRemapping[oldId] = newId
+
     keepSites = (
         parseRangeExpression(args.keepSites, convertToZeroBased=True)
         if args.keepSites
@@ -808,6 +841,7 @@ def parseFASTAEditingCommandLineOptions(
         removeGaps=removeGaps,
         truncateTitlesAfter=truncateTitlesAfter,
         removeDescriptions=removeDescriptions,
+        idRemapping=idRemapping,
         idLambda=args.idLambda,
         readLambda=args.readLambda,
         keepSites=keepSites,

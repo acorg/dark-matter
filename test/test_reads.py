@@ -4797,6 +4797,55 @@ class TestReadsFiltering(TestCase):
         result = reads.filter(lowerId=True)
         self.assertEqual(Read("id1", "ATCG"), list(result)[0])
 
+    def testIdRemappingWholeId(self):
+        """
+        An idRemapping dict whose key matches a read's whole id must cause
+        that id to be replaced.
+        """
+        reads = Reads([Read("id1", "ATCG")])
+        result = reads.filter(idRemapping={"id1": "newId"})
+        self.assertEqual(Read("newId", "ATCG"), list(result)[0])
+
+    def testIdRemappingFirstPart(self):
+        """
+        An idRemapping dict whose key matches just the first part of a
+        read's id (up to the first whitespace) must cause the entire id,
+        including its description, to be replaced.
+        """
+        reads = Reads([Read("id1 some description", "ATCG")])
+        result = reads.filter(idRemapping={"id1": "newId"})
+        self.assertEqual(Read("newId", "ATCG"), list(result)[0])
+
+    def testIdRemappingWholeIdTakesPrecedenceOverFirstPart(self):
+        """
+        If an idRemapping dict has a key that matches a read's whole id,
+        that must be used in preference to a key that matches just the
+        id's first part.
+        """
+        reads = Reads([Read("id1 description", "ATCG")])
+        result = reads.filter(
+            idRemapping={"id1 description": "wholeMatch", "id1": "partMatch"}
+        )
+        self.assertEqual(Read("wholeMatch", "ATCG"), list(result)[0])
+
+    def testIdRemappingNoMatch(self):
+        """
+        An idRemapping dict with no matching key must leave a read's id
+        unchanged.
+        """
+        reads = Reads([Read("id1", "ATCG")])
+        result = reads.filter(idRemapping={"other": "newId"})
+        self.assertEqual(Read("id1", "ATCG"), list(result)[0])
+
+    def testIdRemappingAppliedBeforeUpperId(self):
+        """
+        Id remapping must be applied before the id is converted to
+        uppercase (when both idRemapping and upperId are given).
+        """
+        reads = Reads([Read("id1", "ATCG")])
+        result = reads.filter(idRemapping={"id1": "newId"}, upperId=True)
+        self.assertEqual(Read("NEWID", "ATCG"), list(result)[0])
+
     def testRotateZero(self):
         """
         Rotating a read by zero must leave it unchanged.

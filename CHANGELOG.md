@@ -1,3 +1,8 @@
+## 7.5.11 December 11, 2026
+
+Added `--idRemappingFile` option to FASTA filtering, allowing IDs to
+easily be replaced.
+
 ## 7.5.10 December 11, 2026
 
 Slight improvement to intro text of `fasta-identity-table.py`.
