@@ -164,11 +164,20 @@ def explanation(args: argparse.Namespace) -> str:
 
 <p>
 
-The table cells below show the nucleotide identity fraction for the sequences
-(<span class="best">like this</span> for the best value in each row). The
-identity fraction numerator is the sum of the number of identical
-    """
+The table cells below show the nucleotide identity fraction for the"""
     ]
+
+    if args.highlightBest:
+        result.append(
+            'sequences (<span class="best">like this</span> for the best value in '
+            "each row)."
+        )
+    else:
+        result.append("sequences.")
+
+    result.append(
+        "The identity fraction numerator is the sum of the number of identical"
+    )
 
     if args.matchAmbiguous:
         result.append(
@@ -178,9 +187,8 @@ identity fraction numerator is the sum of the number of identical
         result.append("nucleotides.")
 
     result.append(
-        """The denominator
-is the length of the sequence <em>for the row</em>. Sequence gaps
-are not included when calculating their lengths.
+        """The denominator is the length of the sequence <em>for the row</em>.
+        Sequence gaps are not included when calculating their lengths.
 
 </p>
     """

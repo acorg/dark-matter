@@ -1,3 +1,7 @@
+## 7.5.10 December 11, 2026
+
+Slight improvement to intro text of `fasta-identity-table.py`.
+
 ## 7.5.9 November 8, 2026
 
 Claude found and fixed three `Read` double-filtering issues (all due
