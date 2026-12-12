@@ -159,6 +159,10 @@ def getGapCounts(reads: Iterable[Read], gapChars: set[str]) -> dict[str, int]:
     return {read.id: sum(c in gapChars for c in read.sequence) for read in reads}
 
 
+def commandLine() -> str:
+    return " ".join(f"{arg!r}" if " " in arg else arg for arg in sys.argv)
+
+
 def explanation(args: argparse.Namespace) -> str:
     """
     Make an explanation of the output HTML table.
@@ -166,14 +170,12 @@ def explanation(args: argparse.Namespace) -> str:
     @param args: An argparse C{Namespace} instance with command-line options.
     @return: A C{str} of HTML.
     """
+    what = "percent" if args.percent else "fraction"
+    whats = "percentages" if args.percent else "fractions"
+
     result = [
         "<h1>Sequence versus sequence identity table</h1>",
-        (
-            "<p>Generated at "
-            + datetime.now(timezone.utc).strftime("%H:%M:%S (UTC) on %Y-%m-%d")
-            + "</p>"
-        ),
-        "<p>The table cells below show the nucleotide identity fraction for the",
+        f"<p>The table cells below show the nucleotide identity {what} for the",
     ]
 
     if args.highlightBest:
@@ -188,18 +190,18 @@ def explanation(args: argparse.Namespace) -> str:
 
     if args.matchAmbiguous:
         result.append(
-            "The identity fraction numerator is the sum of the number of identical "
+            f"The identity {what} numerator is the sum of the number of identical "
             "nucleotides plus the number of ambiguously-matching nucleotides."
         )
     else:
         result.append(
-            "The identity fraction numerator is the sum of the number of identical "
+            f"The identity {what} numerator is the sum of the number of identical "
             "nucleotides. Ambiguous nucleotides codes are considered never to match."
         )
 
     if args.identityDenominator == "min":
         denomStr = (
-            "The identity fraction denominator is the minimum of the total number of "
+            f"The identity {what} denominator is the minimum of the total number of "
             "non-gap non-no-coverage nucleotides found in the sequences of each "
             "compared pair. I.e., when comparing sequence A with sequence B, the "
             "number of non-gap non-no-coverage nucleotides for each sequence is "
@@ -210,13 +212,13 @@ def explanation(args: argparse.Namespace) -> str:
         )
     elif args.identityDenominator == "max":
         denomStr = (
-            "The identity fraction denominator is the maximum of the total number of "
+            f"The identity {what} denominator is the maximum of the total number of "
             "non-gap non-no-coverage nucleotides found in the sequences of each "
             "compared pair. I.e., when comparing sequence A with sequence B, the "
             "number of non-gap non-no-coverage nucleotides for each sequence is "
             "calculated. The maximum of these is used as the denominator. This is "
             "conservative, because when a very short sequence is matched against a "
-            "long one, both identity fractions will be low because the numerator can "
+            f"long one, both identity {whats} will be low because the numerator can "
             "only be as long as the shorter sequence, whereas the denominator will be "
             "the length of the longer sequence. The identity values are symmetric: the "
             "identity of A versus B will be identical to that of B versus A."
@@ -225,7 +227,7 @@ def explanation(args: argparse.Namespace) -> str:
         denomStr = (
             "The number of non-gap non-no-coverage nucleotides found in the first "
             "sequence (that of the table row) is used as the denominator. This makes "
-            "it possible to see the fractions of A and B that are matched by comparing "
+            f"it possible to see the {whats} of A and B that are matched by comparing "
             "the value in row A / column B with that in row B /column A. The values "
             "will in general <em>not</em> be symmetric."
         )
@@ -837,6 +839,15 @@ def htmlTable(
     else:
         extend(
             [
+                "<p>",
+                "Generated at ",
+                datetime.now(timezone.utc).strftime("%H:%M:%S (UTC) on %Y-%m-%d"),
+                "</p>",
+                "<p>Command line: ",
+                "<code>",
+                commandLine(),
+                "</code>",
+                "</p>",
                 "</body>",
                 "</html>",
             ]
@@ -881,8 +892,9 @@ def main():
             "to have identity values for the region they match in a longer second "
             "sequence, use 'min'. To see identity values for both possible "
             "denominators, use 'row'. In that case, as you look along a row of the "
-            "output table, the denominator of the identity fraction has come from the "
-            "length of the seqeunce in that row."
+            "output table, the denominator of the identity fraction (or percentage, "
+            "if --percent was used) has come from the length of the seqeunce in that "
+            "row."
         ),
     )
 
@@ -1121,7 +1133,7 @@ def main():
         )
 
     colors = parseColors(args.color, args.defaultColor, args.percent)
-    # Sanity check - the last threshold must be zero.
+    # Sanity check - the final threshold must be zero.
     assert colors[-1][0] == 0.0
 
     reads = parseFASTAEditingCommandLineOptions(

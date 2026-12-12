@@ -856,7 +856,7 @@ wheels = [
 
 [[package]]
 name = "dark-matter"
-version = "7.5.22"
+version = "7.5.23"
 source = { editable = "." }
 dependencies = [
     { name = "bio" },

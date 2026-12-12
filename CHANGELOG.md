@@ -1,3 +1,8 @@
+## 7.5.24 December 12, 2026
+
+Move timestamp to bottom of `fasta-identity-table.py` HTML output and
+add printing of the command line.
+
 ## 7.5.22 December 12, 2026
 
 Added `--keyIdFunc`, `--keyReadFunc`, `--keyIdLambda`, and
