@@ -1,4 +1,4 @@
-## 7.5.12 December 11, 2026
+## 7.5.13 December 11, 2026
 
 Sequence lengths shown by `fasta-identity-table.py` no longer include gaps.
 
