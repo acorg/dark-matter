@@ -1,3 +1,7 @@
+## 7.5.12 December 11, 2026
+
+Sequence lengths shown by `fasta-identity-table.py` no longer include gaps.
+
 ## 7.5.11 December 11, 2026
 
 Added `--idRemappingFile` option to FASTA filtering, allowing IDs to

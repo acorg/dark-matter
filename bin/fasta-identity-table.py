@@ -661,7 +661,8 @@ def htmlTable(
             ]
         )
         if args.showLengths:
-            append("<br/>L:%d" % len(rowRead))
+            # The length is without alignment gaps.
+            append("<br/>L:%d" % len(rowRead) - rowRead.count("-"))
         if args.showGaps:
             append("<br/>G:%d" % gaps1[rowRead.id])
         if args.showNoCoverage:
@@ -800,7 +801,7 @@ def main():
     parser.add_argument(
         "--showLengths",
         action="store_true",
-        help="If given, show the lengths of sequences.",
+        help="If given, show the lengths of sequences (excluding alignment gaps).",
     )
 
     parser.add_argument(
