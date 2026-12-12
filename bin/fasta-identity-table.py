@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections import defaultdict
+from datetime import datetime, timezone
 from operator import itemgetter
 from typing import Iterable
 
@@ -166,40 +167,70 @@ def explanation(args: argparse.Namespace) -> str:
     @return: A C{str} of HTML.
     """
     result = [
-        """
-<h1>Sequence versus sequence identity table</h1>
-
-<p>
-
-The table cells below show the nucleotide identity fraction for the"""
+        "<h1>Sequence versus sequence identity table</h1>",
+        (
+            "<p>Generated at "
+            + datetime.now(timezone.utc).strftime("%H:%M:%S (UTC) on %Y-%m-%d")
+            + "</p>"
+        ),
+        "<p>The table cells below show the nucleotide identity fraction for the",
     ]
 
     if args.highlightBest:
+        # The "in bold" below is only accurate if the 'best' class actually does use
+        # font-weight: bold in the CSS for span.best.
         result.append(
-            'sequences (<span class="best">like this</span> for the best value in '
+            'sequences (<span class="best">in bold</span> for the best value in '
             "each row)."
         )
     else:
         result.append("sequences.")
 
-    result.append(
-        "The identity fraction numerator is the sum of the number of identical"
-    )
-
     if args.matchAmbiguous:
         result.append(
-            "nucleotides plus the number of ambiguously matching nucleotides."
+            "The identity fraction numerator is the sum of the number of identical "
+            "nucleotides plus the number of ambiguously-matching nucleotides."
         )
     else:
-        result.append("nucleotides.")
+        result.append(
+            "The identity fraction numerator is the sum of the number of identical "
+            "nucleotides. Ambiguous nucleotides codes are considered never to match."
+        )
 
-    result.append(
-        """The denominator is the length of the sequence <em>for the row</em>.
-        Sequence gaps are not included when calculating their lengths.
+    if args.identityDenominator == "min":
+        denomStr = (
+            "The identity fraction denominator is the minimum of the total number of "
+            "non-gap non-no-coverage nucleotides found in the sequences of each "
+            "compared pair. I.e., when comparing sequence A with sequence B, the "
+            "number of non-gap non-no-coverage nucleotides for each sequence is "
+            "calculated. The minimum of these is used as the denominator. This allows "
+            "short sequences to have identity values based only the region they match "
+            "in a longer second sequence. The identity values are symmetric: the "
+            "identity of A versus B will be identical to that of B versus A."
+        )
+    elif args.identityDenominator == "max":
+        denomStr = (
+            "The identity fraction denominator is the maximum of the total number of "
+            "non-gap non-no-coverage nucleotides found in the sequences of each "
+            "compared pair. I.e., when comparing sequence A with sequence B, the "
+            "number of non-gap non-no-coverage nucleotides for each sequence is "
+            "calculated. The maximum of these is used as the denominator. This is "
+            "conservative, because when a very short sequence is matched against a "
+            "long one, both identity fractions will be low because the numerator can "
+            "only be as long as the shorter sequence, whereas the denominator will be "
+            "the length of the longer sequence. The identity values are symmetric: the "
+            "identity of A versus B will be identical to that of B versus A."
+        )
+    else:
+        denomStr = (
+            "The number of non-gap non-no-coverage nucleotides found in the first "
+            "sequence (that of the table row) is used as the denominator. This makes "
+            "it possible to see the fractions of A and B that are matched by comparing "
+            "the value in row A / column B with that in row B /column A. The values "
+            "will in general <em>not</em> be symmetric."
+        )
 
-</p>
-    """
-    )
+    result.extend([denomStr, "</p>"])
 
     if (
         args.showLengths
@@ -209,14 +240,7 @@ The table cells below show the nucleotide identity fraction for the"""
         or args.matchAmbiguous
         or args.showMatchDetails
     ):
-        result.append(
-            """
-<p>
-
-Key to abbreviations:
-  <ul>
-    """
-        )
+        result.append("<p>Key to abbreviations:<ul>")
 
         if args.showLengths:
             result.append("<li>L: sequence <strong>L</strong>ength.</li>")
@@ -665,6 +689,10 @@ def htmlTable(
         span.name {{
             font-weight: bold;
         }}
+        /*
+         * If you change the following to not use 'bold', make sure you also
+         * change the descriptive text describing how best values are highlighted!
+         */
         span.best {{
             font-weight: bold;
         }}
@@ -1077,10 +1105,7 @@ def main():
         help="Write textual (TAB-separated value) output to a file.",
     )
 
-    parser.add_argument(
-        "--htmlFile",
-        help="Write HTML output to a file.",
-    )
+    parser.add_argument("--htmlFile", help="Write HTML output to a file.")
 
     addFASTACommandLineOptions(parser)
     addFASTAFilteringCommandLineOptions(parser)

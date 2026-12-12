@@ -1,3 +1,8 @@
+## 7.5.21 December 12, 2026
+
+Added better explanatory text and a timestamp to
+`fasta-identity-table.py` HTML output.
+
 ## 7.5.20 December 12, 2026
 
 Added `--htmlFile` and `--textFile` to ``fasta-identity-table.py`.
