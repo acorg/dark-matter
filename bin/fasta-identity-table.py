@@ -260,7 +260,7 @@ Key to abbreviations:
 
     result.append(
         """
-    <li>NE: <strong>N</strong>on-<strong>e</strong>qual nucleotide mismatches.</li>
+    <li>MM: Nucleotide <strong>M</strong>is<strong>m</strong>atches.</li>
   </ul>
 </p>
 """
@@ -708,6 +708,8 @@ def htmlTable(
                 if args.matchAmbiguous:
                     append(f"<br/>AM:{match['ambiguousMatchCount']:,}")
 
+                append(f"<br/>MM:{match['nonGapMismatchCount']:,}")
+
                 if args.showGaps:
                     append(
                         f"<br/>GG:{match['gapGapMismatchCount']:,}"
@@ -720,7 +722,6 @@ def htmlTable(
                         f"<br/>C?:{match['noCoverageNoCoverageCount']:,}"
                     )
 
-                append(f"<br/>NE:{match['nonGapMismatchCount']:,}")
             append("      </td>")
         append("    </tr>")
 

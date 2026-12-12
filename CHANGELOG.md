@@ -1,3 +1,7 @@
+## 7.5.17 December 12, 2026
+
+Change "NE" (not equal) to "MM" (mismatch) in `fasta-identity-table.py`.
+
 ## 7.5.16 December 12, 2026
 
 Added commas to numbers printed in `fasta-identity-table.py`.
