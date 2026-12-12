@@ -39,6 +39,7 @@ from dark.reads import (
     TranslatedRead,
     _sniffFastaOrFastq,
     addFASTACommandLineOptions,
+    getAmbiguousCounts,
     getNoCoverageCounts,
     parseFASTACommandLineOptions,
     parseSiteSettings,
@@ -5514,6 +5515,43 @@ class TestGetNoCoverageCounts(TestCase):
         reads.add(Read("id2", "caa?g"))
         result = getNoCoverageCounts(reads, "-?")
         self.assertEqual({"id1": 2, "id2": 1}, result)
+
+
+class TestGetAmbiguousCounts(TestCase):
+    """
+    Test the getAmbiguousCounts function.
+    """
+
+    def testNoAmbiguousChars(self):
+        """
+        When no ambiguous characters are present, the result counts must
+        all be zero.
+        """
+        reads = Reads()
+        reads.add(Read("id1", "ACGT"))
+        reads.add(Read("id2", "AAA"))
+        result = getAmbiguousCounts(reads)
+        self.assertEqual({"id1": 0, "id2": 0}, result)
+
+    def testExpected(self):
+        """
+        When ambiguous characters are present, the result must be as
+        expected.
+        """
+        reads = Reads()
+        reads.add(Read("id1", "ACGTN"))
+        reads.add(Read("id2", "RYSWKM"))
+        result = getAmbiguousCounts(reads)
+        self.assertEqual({"id1": 1, "id2": 6}, result)
+
+    def testLowerCaseAreCounted(self):
+        """
+        Lower-case ambiguous characters must be counted.
+        """
+        reads = Reads()
+        reads.add(Read("id1", "acgtnm"))
+        result = getAmbiguousCounts(reads)
+        self.assertEqual({"id1": 2}, result)
 
 
 class TestReadSplitter(TestCase):

@@ -2911,9 +2911,23 @@ def getNoCoverageCounts(
         noCoverageCharsSet = set(noCoverageChars)
         result = {}
         for read in reads:
-            result[read.id] = sum(
-                character in noCoverageCharsSet for character in read.sequence
-            )
+            result[read.id] = sum(c in noCoverageCharsSet for c in read.sequence)
+
+    return result
+
+
+def getAmbiguousCounts(reads: Iterable[Read]) -> dict[str, int]:
+    """
+    Get the ambiguous character counts for all reads.
+
+    @param reads: A C{Reads} instance.
+    @return: A C{dict} keyed by read id, with C{int} number of ambiguous
+        characters in the read sequence.
+    """
+    ambiguousChars = {c for c in AMBIGUOUS if len(AMBIGUOUS[c]) > 1}
+    result = {}
+    for read in reads:
+        result[read.id] = sum(c in ambiguousChars for c in read.sequence.upper())
 
     return result
 

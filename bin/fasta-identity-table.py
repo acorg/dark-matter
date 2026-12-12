@@ -17,6 +17,7 @@ from dark.filter import (
 from dark.reads import (
     Read,
     addFASTACommandLineOptions,
+    getAmbiguousCounts,
     getNoCoverageCounts,
     parseFASTACommandLineOptions,
 )
@@ -89,7 +90,9 @@ def thresholdForIdentity(identity: float, colors: list[tuple[float, str]]) -> fl
     raise ValueError("This should never happen! Last threshold is not 0.0?")
 
 
-def parseColors(colors: list[str], defaultColor: str) -> list[tuple[float, str]]:
+def parseColors(
+    colors: list[str], defaultColor: str, percent: bool
+) -> list[tuple[float, str]]:
     """
     Parse command line color information.
 
@@ -97,6 +100,7 @@ def parseColors(colors: list[str], defaultColor: str) -> list[tuple[float, str]]
         ["0.9 red", "0.75 rgb(23, 190, 207)", "0.1 #CF3CF3"].
     @param defaultColor: The C{str} color to use for cells that do not reach
         the identity fraction threshold of any color in C{colors}.
+    @param percent: If true, multiply the identity thresholds by 100.0.
     @return: A C{list} of (threshold, color) tuples, where threshold is a
         C{float} (from C{colors}) and color is a C{str} (from C{colors}). The
         list will be sorted by decreasing threshold values.
@@ -124,6 +128,9 @@ def parseColors(colors: list[str], defaultColor: str) -> list[tuple[float, str]]
                         f"value {threshold!r} is outside that range."
                     )
 
+                if percent:
+                    threshold *= 100.0
+
                 result.append((threshold, color))
             else:
                 sys.exit(
@@ -140,15 +147,15 @@ def parseColors(colors: list[str], defaultColor: str) -> list[tuple[float, str]]
     return result
 
 
-def getGapCounts(reads: Iterable[Read], gapChars: str) -> dict[str, int]:
+def getGapCounts(reads: Iterable[Read], gapChars: set[str]) -> dict[str, int]:
     """
     Get the number of gap characters in all reads.
 
     @param reads: A C{Reads} instance.
-    @param gapChars: A C{str} of sequence characters considered to be gaps.
+    @param gapChars: A C{set} of sequence characters considered to be gaps.
     @return: A C{dict} keyed by read id, with C{int} gap counts.
     """
-    return {read.id: sum(c in set(gapChars) for c in read.sequence) for read in reads}
+    return {read.id: sum(c in gapChars for c in read.sequence) for read in reads}
 
 
 def explanation(args: argparse.Namespace) -> str:
@@ -198,6 +205,7 @@ The table cells below show the nucleotide identity fraction for the"""
         args.showLengths
         or args.showGaps
         or args.showNs
+        or args.showAmbiguous
         or args.matchAmbiguous
         or args.showMatchDetails
     ):
@@ -226,6 +234,12 @@ Key to abbreviations:
             result.append(
                 "<li>N: number of fully-ambiguous "
                 "<strong>N</strong> characters in sequence.</li>"
+            )
+
+        if args.showAmbiguous:
+            result.append(
+                "<li>A: number of <strong>A</strong>mbiguous characters in "
+                "sequence (including Ns).</li>"
             )
 
         if args.showMatchDetails:
@@ -353,13 +367,19 @@ def collectData(
                     gapChars=args.gapChars,
                     noCoverageChars=args.noCoverageChars,
                 )
+
                 if not args.matchAmbiguous:
                     assert match["match"]["ambiguousMatchCount"] == 0
-                # Record the lengths, since these may have changed due to making the
-                # alignment.
-                match["read1"]["length"] = len(r1)
-                match["read2"]["length"] = len(r2)
-                result[rowId][colId] = result[colId][rowId] = match
+
+                # The match of the row against the column.
+                result[rowId][colId] = match
+
+                # Swap read1 and read2 for the match of the column against the row.
+                result[colId][rowId] = {
+                    "match": match["match"],
+                    "read1": match["read2"],
+                    "read2": match["read1"],
+                }
 
     return result, rowReadIndices, colReadIndices
 
@@ -370,10 +390,13 @@ def computeIdentity(
     stats: dict[str, dict[str, int | list[int]]],
     matchAmbiguous: bool,
     digits: int,
+    identityDenominator: str,
+    percent: bool,
 ) -> float:
-    """
-    Compute nucleotide identity for two reads (as a fraction of the lowest number of
-    relevant nucleotides in either read).
+    """Compute nucleotide identity of the row read against the column read.
+
+    Note that this is NOT symmetric, since the denominator of the computed fraction is
+    based on the number of non-gap non-no-coverage chars in the row read.
 
     @param rowRead: A C{Read} instance.
     @param colRead: A C{Read} instance.
@@ -382,35 +405,40 @@ def computeIdentity(
         correct as actually being correct. Otherwise, we are strict and insist that
         only non-ambiguous nucleotides can contribute to the matching nucleotide count.
     @param digits: The C{int} number of digits to round values to.
-
+    @param identityDenominator: How to calculate the identity denominator. See the
+        help text for the --identityDenominator option.
+    @param percent: If true, multiply the identity fraction by 100.0
     """
-
-    # Note that the strict identity may be higher or lower than the ambiguous identity
-    # even though an ambiguous match sounds like it should always be more lenient and
-    # therefore result in a better match. While it is true that the raw number of
-    # matched characters will always increase when strict=False, the fraction of matched
-    # characters may go down.
-    #
-    # The strict value can be higher because rowRead might have many ambiguous
-    # characters but very few of them may match colRead. In that case the overall
-    # fraction of matching characters will be pulled down from the strict fraction when
-    # the ambiguous are included.
-    #
-    # Similarly, rowRead may have many ambiguous characters, all of which are matched by
-    # colRead and this can pull the overall identity higher than the strict identity.
-
-    match = stats["match"]
-    denominator = min(stats["read1"]["length"], stats["read2"]["length"]) - (
-        match["gapGapMismatchCount"]
-        + match["noCoverageCount"]
-        + match["noCoverageNoCoverageCount"]
+    rowDenominator = (
+        len(rowRead)
+        - len(stats["read1"]["gapOffsets"])
+        - len(stats["read1"]["noCoverageOffsets"])
     )
-    numerator = stats["match"]["identicalMatchCount"]
-    if matchAmbiguous:
-        numerator += stats["match"]["ambiguousMatchCount"]
+
+    if identityDenominator == "row":
+        denominator = rowDenominator
+    else:
+        colDenominator = (
+            len(colRead)
+            - len(stats["read2"]["gapOffsets"])
+            - len(stats["read2"]["noCoverageOffsets"])
+        )
+
+        if identityDenominator == "min":
+            denominator = min(rowDenominator, colDenominator)
+        else:
+            assert identityDenominator == "max"
+            denominator = max(rowDenominator, colDenominator)
+
+    numerator = stats["match"]["identicalMatchCount"] + (
+        stats["match"]["ambiguousMatchCount"] if matchAmbiguous else 0
+    )
 
     result = numerator / denominator
     assert result <= 1.0, f"{numerator} / {denominator} = {result}.\n{stats}"
+
+    if percent:
+        result *= 100.0
 
     return round(result, digits)
 
@@ -474,6 +502,8 @@ def textTable(
                     tableData[rowId][colId],
                     args.matchAmbiguous,
                     args.digits,
+                    args.identityDenominator,
+                    args.percent,
                 )
 
                 if args.addZeroes:
@@ -519,6 +549,8 @@ def htmlTable(
     gaps2 = getGapCounts(colReads.values(), args.gapChars)
     noCoverage1 = getNoCoverageCounts(rowReads.values(), args.noCoverageChars)
     noCoverage2 = getNoCoverageCounts(colReads.values(), args.noCoverageChars)
+    ambiguousCounts1 = getAmbiguousCounts(rowReads.values())
+    ambiguousCounts2 = getAmbiguousCounts(colReads.values())
     result = []
     append = result.append
     extend = result.extend
@@ -536,19 +568,24 @@ def htmlTable(
             if count == 1 and args.concise:
                 # The first column will be skipped, so skip it in the header too.
                 continue
+            readId = colRead.id
             append(
                 '    <td class="title"><span class="name">%s</span>'
-                % (count if args.numberedColumns else colRead.id)
+                % (count if args.numberedColumns else readId)
             )
             if not symmetric:
+                gapCount = gaps2[readId]
+                noCoverageCount = noCoverage2[readId]
                 if args.showLengths:
-                    append(f"    <br>L:{len(colRead) - colRead.sequence.count('-'):,}")
+                    append(f"    <br>L:{len(colRead) - gapCount - noCoverageCount:,}")
                 if args.showGaps:
-                    append(f"    <br>G:{gaps2[colRead.id]:,}")
+                    append(f"    <br>G:{gapCount:,}")
                 if args.showNoCoverage:
-                    append(f"    <br>C:{noCoverage2[colRead.id]:,}")
+                    append(f"    <br>C:{noCoverageCount:,}")
                 if args.showNs:
                     append(f"    <br>N:{colRead.sequence.count('N'):,}")
+                if args.showAmbiguous:
+                    append(f"    <br>A:{ambiguousCounts2[readId]:,}")
             append("    </td>")
         append("    </tr>")
 
@@ -634,6 +671,8 @@ def htmlTable(
                     tableData[rowId][colId],
                     args.matchAmbiguous,
                     args.digits,
+                    args.identityDenominator,
+                    args.percent,
                 )
                 identities[rowId][colId] = identity
                 if identity > bestIdentity:
@@ -658,15 +697,20 @@ def htmlTable(
                 % (f"{rowCount}: " if args.numberedColumns else "", rowId),
             ]
         )
+
+        gapCount = gaps1[rowRead.id]
+        noCoverageCount = noCoverage1[rowRead.id]
+
         if args.showLengths:
-            # The length is without alignment gaps.
-            append(f"<br/>L:{len(rowRead) - rowRead.sequence.count('-'):,}")
+            append(f"<br/>L:{len(rowRead) - gapCount - noCoverageCount:,}")
         if args.showGaps:
-            append(f"<br/>G:{gaps1[rowRead.id]:,}")
+            append(f"<br/>G:{gapCount:,}")
         if args.showNoCoverage:
-            append(f"<br/>C:{noCoverage1[rowRead.id]:,}")
+            append(f"<br/>C:{noCoverageCount:,}")
         if args.showNs:
             append(f"<br/>N:{rowRead.sequence.count('N'):,}")
+        if args.showAmbiguous:
+            append(f"    <br>A:{ambiguousCounts1[rowRead.id]:,}")
         append("</td>")
 
         for colId, colRead in colReads.items():
@@ -766,6 +810,29 @@ def main():
     )
 
     parser.add_argument(
+        "--identityDenominator",
+        default="max",
+        choices=("min", "max", "row"),
+        help=(
+            "The denominator to use when computing nucleotide identity. "
+            "The denominator is always the number of nucleotides in the sequence "
+            "not counting gap or non-coverage characters. The question is which "
+            "sequence to base this on. If you specify 'min' ('max') the minimum "
+            "(maximum) nucleotide count of the two sequences will be used, and the "
+            "identity values in the table will be symmetric. Using 'row' will use "
+            "the count from the row of the table for the denominator, and identity "
+            "values between pairs will (in general) NOT be symmetric. The conservative "
+            "choice is 'max', in which case when a very short sequence that is matched "
+            "against a long one, identity values will be low. To allow short sequences "
+            "to have identity values for the region they match in a longer second "
+            "sequence, use 'min'. To see identity values for both possible "
+            "denominators, use 'row'. In that case, as you look along a row of the "
+            "output table, the denominator of the identity fraction has come from the "
+            "length of the seqeunce in that row."
+        ),
+    )
+
+    parser.add_argument(
         "--numberedColumns",
         action="store_true",
         help=(
@@ -812,7 +879,7 @@ def main():
     parser.add_argument(
         "--showNoCoverage",
         action="store_true",
-        help=("If given, show the number of no-coverage characters in sequences."),
+        help="If given, show the number of no-coverage characters in sequences.",
     )
 
     parser.add_argument(
@@ -820,6 +887,15 @@ def main():
         action="store_true",
         help=(
             "If given, show the number of fully ambiguous N characters in sequences."
+        ),
+    )
+
+    parser.add_argument(
+        "--showAmbiguous",
+        action="store_true",
+        help=(
+            "If given, show the number of ambiguous characters in sequences (this "
+            "includes the N count, which can be shown separately via --showNs)."
         ),
     )
 
@@ -882,15 +958,16 @@ def main():
         "--color",
         action="append",
         help=(
-            "Specify cell background coloring. This option must be given as "
-            'a space-separated "value color" pair. The value is an identity '
-            "fraction in [0..1] and the color is any color "
-            "specification that can be given to CSS. This argument can be "
-            'repeated. E.g., --color "0.9 red" --color "0.75 rgb(23, 190, '
-            '207)" --color "0.1 #CF3CF3". Cells will be colored using the '
-            "color of the highest identity fraction they satisfy. The "
-            "default is to color all cells with the --defaultColor color. "
-            "This option is ignored if --text is given."
+            "Specify cell background coloring according to nucleotide identity. This "
+            "option must be given as a space-separated 'value color' pair. The value "
+            "is an identity fraction in [0..1] and the color is any color "
+            "specification that can be given to CSS. This argument can be repeated. "
+            "E.g., --color '0.9 red' --color '0.75 rgb(23, 190, 207)' --color "
+            "'0.1 #CF3CF3'. Cells will be colored using the color of the highest "
+            "identity fraction they satisfy. The default is to color all cells with "
+            "the --defaultColor color. This option is ignored if --text is given. Note "
+            "that the color thresholds must be given as [0..1] values even if you use "
+            "--percent to have identities displayed as percentages."
         ),
     )
 
@@ -899,12 +976,19 @@ def main():
     )
 
     parser.add_argument(
+        "--percent", action="store_true", help="Show identities as percentages."
+    )
+
+    parser.add_argument(
         "--upperOnly",
         action="store_true",
         help=(
             "Only show the upper diagonal (only valid when a single FASTA "
             "input file is given, resulting in a square all-against-all "
-            "identity table)."
+            "identity table). Cannot be used when --identityDenominator is "
+            "'row', since identities are not (in general) symmetric, so only "
+            "displaying the upper diagonal defeats the purpose of using 'row' "
+            "for the identity denominator."
         ),
     )
 
@@ -972,10 +1056,10 @@ def main():
         sys.exit(
             "If you use --concise, you cannot also use --numberedColumns. Othewise, "
             "the number at the top of the final column cannot be translated into a "
-            "sequence ID since the final row is not printed in a concise table."
+            "sequence ID because the final row is not printed in a concise table."
         )
 
-    colors = parseColors(args.color, args.defaultColor)
+    colors = parseColors(args.color, args.defaultColor, args.percent)
     # Sanity check - the last threshold must be zero.
     assert colors[-1][0] == 0.0
 
@@ -988,7 +1072,16 @@ def main():
     # are told to sort.
     rowReads = {}
     for read in sorted(reads) if args.sort else reads:
+        read.sequence = read.sequence.upper()
         rowReads[read.id] = read
+
+    if args.upperOnly and args.identityDenominator == "row":
+        sys.exit(
+            "The --upperOnly option is not supported if you use --identityDenominator "
+            "row, since identities are (in general) not symmetric, so only showing the "
+            "upper diagonal would defeat the purpose of using the row sequence for the "
+            "denominator of the identity calculation."
+        )
 
     if args.fastaFile2:
         if args.upperOnly:
@@ -1014,6 +1107,7 @@ def main():
         for read in parseFASTAFilteringCommandLineOptions(
             args, parseFASTACommandLineOptions(args)
         ):
+            read.sequence = read.sequence.upper()
             _tmpReads[read.id] = read
         colReads = {}
         for readId in sorted(_tmpReads) if args.sort else _tmpReads:
@@ -1022,6 +1116,8 @@ def main():
     else:
         symmetric = True
         colReads = rowReads
+
+    args.gapChars = set(args.gapChars)
 
     tableData, rowReadIndices, colReadIndices = collectData(
         rowReads,
