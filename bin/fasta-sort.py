@@ -33,12 +33,109 @@ parser.add_argument(
     "--length", "-l", action="store_true", help="Sort by sequence length."
 )
 
+parser.add_argument(
+    "--keyIdFunc",
+    metavar="FILE",
+    help=(
+        "The name of a Python file to evaluate that must define a 'key' "
+        "function to be used for sorting. The function will be called "
+        "with a sequence id and must return a value to sort on."
+    ),
+)
+
+parser.add_argument(
+    "--keyReadFunc",
+    metavar="FILE",
+    help=(
+        "The name of a Python file to evaluate that must define a 'key' "
+        "function to be used for sorting. The function will be called "
+        "with a read and must return a value to sort on."
+    ),
+)
+
+parser.add_argument(
+    "--keyIdLambda",
+    metavar="LAMBDA",
+    help=(
+        "A Python lambda expression, given on the command line, to be "
+        "used for sorting. It will be called with a sequence id and "
+        "must return a value to sort on."
+    ),
+)
+
+parser.add_argument(
+    "--keyReadLambda",
+    metavar="LAMBDA",
+    help=(
+        "A Python lambda expression, given on the command line, to be "
+        "used for sorting. It will be called with a read and must "
+        "return a value to sort on."
+    ),
+)
+
 addFASTACommandLineOptions(parser)
 args = parser.parse_args()
+
+keyOptions = (
+    args.regex,
+    args.length,
+    args.keyIdFunc,
+    args.keyReadFunc,
+    args.keyIdLambda,
+    args.keyReadLambda,
+)
+
+if sum(map(bool, keyOptions)) > 1:
+    raise ValueError(
+        "cannot pass more than one of --regex, --length, --keyIdFunc, "
+        "--keyReadFunc, --keyIdLambda, --keyReadLambda"
+    )
+
 reads = parseFASTACommandLineOptions(args)
 
-if args.regex and args.length:
-    raise ValueError("cannot pass both --regex and --length")
+if args.keyReadLambda:
+    key = eval(args.keyReadLambda)
+
+elif args.keyIdLambda:
+    idKey = eval(args.keyIdLambda)
+
+    def key(read):
+        return idKey(read.id)
+
+elif args.keyReadFunc:
+    with open(args.keyReadFunc) as fp:
+        code = fp.read()
+
+    namespace: dict[str, object] = {}
+    exec(code, namespace)
+
+    try:
+        key = namespace["key"]
+    except KeyError:
+        print(
+            f"The file {args.keyReadFunc!r} does not define a 'key' function.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+elif args.keyIdFunc:
+    with open(args.keyIdFunc) as fp:
+        code = fp.read()
+
+    namespace: dict[str, object] = {}
+    exec(code, namespace)
+
+    try:
+        idKey = namespace["key"]
+    except KeyError:
+        print(
+            f"The file {args.keyIdFunc!r} does not define a 'key' function.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    def key(read):
+        return idKey(read.id)
 
 elif args.regex:
     regex = re.compile(args.regex)

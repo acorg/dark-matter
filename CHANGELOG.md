@@ -1,3 +1,8 @@
+## 7.5.22 December 12, 2026
+
+Added `--keyIdFunc`, `--keyReadFunc`, `--keyIdLambda`, and
+`--keyReadLambda` to `fasta-sort.py`.
+
 ## 7.5.21 December 12, 2026
 
 Added better explanatory text and a timestamp to
