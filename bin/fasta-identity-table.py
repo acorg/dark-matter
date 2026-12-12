@@ -443,7 +443,7 @@ def computeIdentity(
     return round(result, digits)
 
 
-def textTable(
+def computeIdentities(
     tableData,
     rowReads: dict[str, Read],
     colReads: dict[str, Read],
@@ -451,10 +451,46 @@ def textTable(
     colReadIndices: dict[str, int],
     symmetric: bool,
     args: argparse.Namespace,
-) -> None:
-    """
-    Print (to standard output) a text table showing inter-sequence distances.
+) -> dict:
+    identities = defaultdict(dict)
 
+    for rowId, rowRead in rowReads.items():
+        for colId, colRead in colReads.items():
+            if dataCell(
+                rowId, colId, symmetric, rowReadIndices, colReadIndices, args.upperOnly
+            ):
+                identity = computeIdentity(
+                    rowRead,
+                    colRead,
+                    tableData[rowId][colId],
+                    args.matchAmbiguous,
+                    args.digits,
+                    args.identityDenominator,
+                    args.percent,
+                )
+            else:
+                identity = None
+
+            identities[rowId][colId] = identity
+
+    return identities
+
+
+def textTable(
+    identities: dict[str, float | None],
+    tableData: dict[str, dict],
+    rowReads: dict[str, Read],
+    colReads: dict[str, Read],
+    rowReadIndices: dict[str, int],
+    colReadIndices: dict[str, int],
+    symmetric: bool,
+    args: argparse.Namespace,
+) -> str:
+    """
+    Return a string holding a text table showing inter-sequence distances.
+
+    @param identities: The C{float} identities between rows and columns, with
+        C{None} values for non-data cells.
     @param tableData: A C{defaultdict(dict)} keyed by read ids, whose values
         are the dictionaries returned by compareDNAReads.
     @param rowReads: An C{dict} of C{str} read ids whose values are
@@ -468,7 +504,12 @@ def textTable(
         diagonal).
     @param args: An argparse C{Namespace} instance with command-line options.
     """
-    titles = ["ID"]
+    titles = []
+    if args.numberedColumns:
+        titles.append("")
+
+    titles.append("ID")
+
     if args.numberedColumns:
         titles.extend(str(i + 1) for i in range(len(colReads)))
 
@@ -478,45 +519,40 @@ def textTable(
     else:
         titles.extend(colReads)
 
-    print("\t".join(titles))
+    rows = ["\t".join(titles)]
 
-    for rowCount, (rowId, rowRead) in enumerate(rowReads.items(), start=1):
+    for rowCount, rowId in enumerate(rowReads, start=1):
         if rowCount == len(rowReads) and args.concise:
             # We don't print the last row for a concise table, because it will be the
             # final column with a value against all rows, so the final row can be
             # omitted.
             pass
-        prefix = f"{rowCount}: " if args.numberedColumns else ""
-        print(f"{prefix}{rowId}", end="")
-        for colId, colRead in colReads.items():
+        rowValues = []
+        append = rowValues.append
+        if args.numberedColumns:
+            append(rowCount)
+        append(rowId)
+        for colId in colReads:
             if colReadIndices[colId] == 0 and args.concise:
                 # The whole first column is skipped if we're making a concise table
                 # because the values for that column are in the first row.
                 continue
-            if dataCell(
-                rowId, colId, symmetric, rowReadIndices, colReadIndices, args.upperOnly
-            ):
-                identity = computeIdentity(
-                    rowRead,
-                    colRead,
-                    tableData[rowId][colId],
-                    args.matchAmbiguous,
-                    args.digits,
-                    args.identityDenominator,
-                    args.percent,
-                )
-
+            if (identity := identities[rowId][colId]) is not None:
                 if args.addZeroes:
-                    print(f"\t{identity:.{args.digits}f}", end="")
+                    append(f"{identity:.{args.digits}f}")
                 else:
-                    print(f"\t{identity}", end="")
+                    append(f"{identity}")
             else:
-                print("\t", end="")
-        print()
+                append("")
+
+        rows.append("\t".join(map(str, rowValues)))
+
+    return "\n".join(rows)
 
 
 def htmlTable(
-    tableData,
+    identities: dict[str, float | None],
+    tableData: dict[str, dict],
     rowReads: dict[str, Read],
     colReads: dict[str, Read],
     rowReadIndices: dict[str, int],
@@ -528,6 +564,8 @@ def htmlTable(
     """
     Make an HTML table showing inter-sequence distances.
 
+    @param identities: The C{float} identities between rows and columns, with
+        C{None} values for non-data cells.
     @param tableData: A C{defaultdict(dict)} keyed by read ids, whose values
         are the dictionaries returned by compareDNAReads.
     @param rowReads: An C{dict} of C{str} read ids whose values are
@@ -656,27 +694,15 @@ def htmlTable(
 
     # Pre-process to find the best identities in each sample row.
     bestIdentityForId = {}
-    identities = defaultdict(dict)
 
-    for rowId, rowRead in rowReads.items():
-        # Look for best identity for the sample.
+    for rowId in rowReads:
+        # Look for best identity for the row.
         bestIdentity = -1.0
-        for colId, colRead in colReads.items():
-            if dataCell(
-                rowId, colId, symmetric, rowReadIndices, colReadIndices, args.upperOnly
-            ):
-                identity = computeIdentity(
-                    rowRead,
-                    colRead,
-                    tableData[rowId][colId],
-                    args.matchAmbiguous,
-                    args.digits,
-                    args.identityDenominator,
-                    args.percent,
-                )
-                identities[rowId][colId] = identity
-                if identity > bestIdentity:
-                    bestIdentity = identity
+        for colId in colReads:
+            if (
+                identity := identities[rowId][colId]
+            ) is not None and identity > bestIdentity:
+                bestIdentity = identity
 
         bestIdentityForId[rowId] = bestIdentity
 
@@ -1046,6 +1072,16 @@ def main():
         help="Highlight the best identity in each row.",
     )
 
+    parser.add_argument(
+        "--textFile",
+        help="Write textual (TAB-separated value) output to a file.",
+    )
+
+    parser.add_argument(
+        "--htmlFile",
+        help="Write HTML output to a file.",
+    )
+
     addFASTACommandLineOptions(parser)
     addFASTAFilteringCommandLineOptions(parser)
     addFASTAEditingCommandLineOptions(parser)
@@ -1126,29 +1162,51 @@ def main():
         args,
     )
 
-    if args.text:
-        textTable(
-            tableData,
-            rowReads,
-            colReads,
-            rowReadIndices,
-            colReadIndices,
-            symmetric,
-            args,
-        )
+    identities = computeIdentities(
+        tableData,
+        rowReads,
+        colReads,
+        rowReadIndices,
+        colReadIndices,
+        symmetric,
+        args,
+    )
+
+    textStr = textTable(
+        identities,
+        tableData,
+        rowReads,
+        colReads,
+        rowReadIndices,
+        colReadIndices,
+        symmetric,
+        args,
+    )
+
+    htmlStr = htmlTable(
+        identities,
+        tableData,
+        rowReads,
+        colReads,
+        rowReadIndices,
+        colReadIndices,
+        symmetric,
+        colors,
+        args,
+    )
+
+    if args.textFile or args.htmlFile:
+        if args.textFile:
+            with open(args.textFile, "w") as fp:
+                print(textStr, file=fp)
+        if args.htmlFile:
+            with open(args.htmlFile, "w") as fp:
+                print(htmlStr, file=fp)
+
+    elif args.text:
+        print(textStr)
     else:
-        print(
-            htmlTable(
-                tableData,
-                rowReads,
-                colReads,
-                rowReadIndices,
-                colReadIndices,
-                symmetric,
-                colors,
-                args,
-            )
-        )
+        print(htmlStr)
 
 
 if __name__ == "__main__":

@@ -1,3 +1,7 @@
+## 7.5.20 December 12, 2026
+
+Added `--htmlFile` and `--textFile` to ``fasta-identity-table.py`.
+
 ## 7.5.19 December 12, 2026
 
 Added `--percent`, `--showAmbiguous`, and `--identityDenominator`
