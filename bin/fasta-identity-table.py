@@ -240,31 +240,29 @@ Key to abbreviations:
                 "<strong>M</strong>atches.</li>"
             )
 
+        result.append(
+            "<li>MM: Nucleotide <strong>M</strong>is<strong>m</strong>atches.</li>"
+        )
+
         if args.showGaps:
             result.append(
                 """
-    <li>GG: <strong>G</strong>ap/<strong>G</strong>ap matches
+                <li>GG: <strong>G</strong>ap/<strong>G</strong>ap matches
                 (both sequences have gaps).</li>
-    <li>G?: <strong>G</strong>ap/Non-gap mismatches (one sequence has a gap).</li>
-"""
+                <li>G?: <strong>G</strong>ap/Non-gap mismatches (one sequence has
+                a gap).</li>"""
             )
 
         if args.showNoCoverage:
             result.append(
                 """
-    <li>CC: No <strong>c</strong>overage/No <strong>c</strong>overage
+                <li>CC: No <strong>c</strong>overage/No <strong>c</strong>overage
                 (both sequences have no coverage).</li>
-    <li>C?: No <strong>c</strong>overage (one sequence has no coverage).</li>
-"""
+                <li>C?: No <strong>c</strong>overage (one sequence has no
+                coverage).</li>"""
             )
 
-    result.append(
-        """
-    <li>MM: Nucleotide <strong>M</strong>is<strong>m</strong>atches.</li>
-  </ul>
-</p>
-"""
-    )
+    result.append("</ul></p>")
 
     return "\n".join(result)
 

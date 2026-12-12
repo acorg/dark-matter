@@ -1,3 +1,7 @@
+## 7.5.18 December 12, 2026
+
+Change position of "MM" in `fasta-identity-table.py` header info.
+
 ## 7.5.17 December 12, 2026
 
 Change "NE" (not equal) to "MM" (mismatch) in `fasta-identity-table.py`.
