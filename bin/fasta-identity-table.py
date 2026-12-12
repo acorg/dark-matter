@@ -544,13 +544,13 @@ def htmlTable(
             )
             if not symmetric:
                 if args.showLengths:
-                    append("    <br>L:%d" % len(colRead))
+                    append(f"    <br>L:{len(colRead) - colRead.sequence.count('-'):,}")
                 if args.showGaps:
-                    append("    <br>G:%d" % gaps2[colRead.id])
+                    append(f"    <br>G:{gaps2[colRead.id]:,}")
                 if args.showNoCoverage:
-                    append("    <br>C:%d" % noCoverage2[colRead.id])
+                    append(f"    <br>C:{noCoverage2[colRead.id]:,}")
                 if args.showNs:
-                    append("    <br>N:%d" % colRead.sequence.count("N"))
+                    append(f"    <br>N:{colRead.sequence.count('N'):,}")
             append("    </td>")
         append("    </tr>")
 
@@ -662,13 +662,13 @@ def htmlTable(
         )
         if args.showLengths:
             # The length is without alignment gaps.
-            append("<br/>L:%d" % len(rowRead) - rowRead.count("-"))
+            append(f"<br/>L:{len(rowRead) - rowRead.sequence.count('-'):,}")
         if args.showGaps:
-            append("<br/>G:%d" % gaps1[rowRead.id])
+            append(f"<br/>G:{gaps1[rowRead.id]:,}")
         if args.showNoCoverage:
-            append("<br/>C:%d" % noCoverage1[rowRead.id])
+            append(f"<br/>C:{noCoverage1[rowRead.id]:,}")
         if args.showNs:
-            append("<br/>N:%d" % rowRead.sequence.count("N"))
+            append(f"<br/>N:{rowRead.sequence.count('N'):,}")
         append("</td>")
 
         for colId, colRead in colReads.items():
@@ -703,24 +703,24 @@ def htmlTable(
 
             if args.showMatchDetails:
                 match = tableData[rowId][colId]["match"]
-                append("<br/>IM:%d" % match["identicalMatchCount"])
+                append(f"<br/>IM:{match['identicalMatchCount']:,}")
 
                 if args.matchAmbiguous:
-                    append("<br/>AM:%d" % match["ambiguousMatchCount"])
+                    append(f"<br/>AM:{match['ambiguousMatchCount']:,}")
 
                 if args.showGaps:
                     append(
-                        "<br/>GG:%d<br/>G?:%d"
-                        % (match["gapGapMismatchCount"], match["gapMismatchCount"])
+                        f"<br/>GG:{match['gapGapMismatchCount']:,}"
+                        f"<br/>G?:{match['gapMismatchCount']:,}"
                     )
 
                 if args.showNoCoverage:
                     append(
-                        "<br/>CC:%d<br/>C?:%d"
-                        % (match["noCoverageCount"], match["noCoverageNoCoverageCount"])
+                        f"<br/>CC:{match['noCoverageCount']:,}"
+                        f"<br/>C?:{match['noCoverageNoCoverageCount']:,}"
                     )
 
-                append("<br/>NE:%d" % match["nonGapMismatchCount"])
+                append(f"<br/>NE:{match['nonGapMismatchCount']:,}")
             append("      </td>")
         append("    </tr>")
 

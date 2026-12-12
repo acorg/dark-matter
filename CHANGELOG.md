@@ -1,4 +1,8 @@
-## 7.5.13 December 11, 2026
+## 7.5.14 December 12, 2026
+
+Added commas to numbers printed in `fasta-identity-table.py`.
+
+## 7.5.13 December 12, 2026
 
 Sequence lengths shown by `fasta-identity-table.py` no longer include gaps.
 
