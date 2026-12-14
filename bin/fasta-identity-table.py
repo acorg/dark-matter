@@ -288,7 +288,7 @@ def explanation(args: argparse.Namespace) -> str:
             )
 
         result.append(
-            "<li>MM: Nucleotide <strong>M</strong>is<strong>m</strong>atches.</li>"
+            "<li>MM: <strong>M</strong>is<strong>m</strong>atched nucleotides.</li>"
         )
 
         if args.showGaps:
