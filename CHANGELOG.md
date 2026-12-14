@@ -1,3 +1,7 @@
+## 7.5.25 December 14, 2026
+
+Added `--showNumerator` and `--showDenominator` to `fasta-identity-table.py`.
+
 ## 7.5.24 December 12, 2026
 
 Move timestamp to bottom of `fasta-identity-table.py` HTML output and

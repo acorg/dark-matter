@@ -223,13 +223,20 @@ def explanation(args: argparse.Namespace) -> str:
             "the length of the longer sequence. The identity values are symmetric: the "
             "identity of A versus B will be identical to that of B versus A."
         )
+    elif args.identityDenominator == "intersection":
+        denomStr = (
+            f"The identity {what} denominator is the number of sites where both "
+            "sequences have a nucleotide code (i.e., not a gap and not a no-coverage "
+            "symbol). The identity values are symmetric: the identity of A versus B "
+            "will be identical to that of B versus A."
+        )
     else:
         denomStr = (
             "The number of non-gap non-no-coverage nucleotides found in the first "
             "sequence (that of the table row) is used as the denominator. This makes "
-            f"it possible to see the {whats} of A and B that are matched by comparing "
-            "the value in row A / column B with that in row B /column A. The values "
-            "will in general <em>not</em> be symmetric."
+            f"it possible to see the {whats} of either A or B that are matched by "
+            "comparing the value in row A / column B with that in row B /column A. "
+            "The values will in general <em>not</em> be symmetric."
         )
 
     result.extend([denomStr, "</p>"])
@@ -286,8 +293,7 @@ def explanation(args: argparse.Namespace) -> str:
 
         if args.showGaps:
             result.append(
-                """
-                <li>GG: <strong>G</strong>ap/<strong>G</strong>ap matches
+                """<li>GG: <strong>G</strong>ap/<strong>G</strong>ap matches
                 (both sequences have gaps).</li>
                 <li>G?: <strong>G</strong>ap/Non-gap mismatches (one sequence has
                 a gap).</li>"""
@@ -295,11 +301,22 @@ def explanation(args: argparse.Namespace) -> str:
 
         if args.showNoCoverage:
             result.append(
-                """
-                <li>CC: No <strong>c</strong>overage/No <strong>c</strong>overage
+                """<li>CC: No <strong>c</strong>overage/No <strong>c</strong>overage
                 (both sequences have no coverage).</li>
                 <li>C?: No <strong>c</strong>overage (one sequence has no
                 coverage).</li>"""
+            )
+
+        if args.showNumerator:
+            result.append(
+                f"""<li>NM: The <strong>N</strong>u<strong>M</strong>erator used to
+                calculate the identity {what}.</li>"""
+            )
+
+        if args.showDenominator:
+            result.append(
+                f"""<li>DN: The <strong>D</strong>e<strong>N</strong>ominator used to
+                calculate the identity {what}.</li>"""
             )
 
     result.append("</ul></p>")
@@ -418,7 +435,7 @@ def computeIdentity(
     digits: int,
     identityDenominator: str,
     percent: bool,
-) -> float:
+) -> tuple[float, int, int]:
     """Compute nucleotide identity of the row read against the column read.
 
     Note that this is NOT symmetric, since the denominator of the computed fraction is
@@ -452,9 +469,16 @@ def computeIdentity(
 
         if identityDenominator == "min":
             denominator = min(rowDenominator, colDenominator)
-        else:
-            assert identityDenominator == "max"
+        elif identityDenominator == "max":
             denominator = max(rowDenominator, colDenominator)
+        else:
+            assert identityDenominator == "intersection"
+            match = stats["match"]
+            denominator = (
+                match["identicalMatchCount"]
+                + match["ambiguousMatchCount"]
+                + len(match["nonGapMismatches"])
+            )
 
     numerator = stats["match"]["identicalMatchCount"] + (
         stats["match"]["ambiguousMatchCount"] if matchAmbiguous else 0
@@ -466,7 +490,7 @@ def computeIdentity(
     if percent:
         result *= 100.0
 
-    return round(result, digits)
+    return round(result, digits), numerator, denominator
 
 
 def computeIdentities(
@@ -495,7 +519,9 @@ def computeIdentities(
                     args.percent,
                 )
             else:
-                identity = None
+                # computeIdentity returns the numerator and denominator. So put in
+                # nonsense values if this is not a data cell.
+                identity = None, 0, 0
 
             identities[rowId][colId] = identity
 
@@ -563,7 +589,7 @@ def textTable(
                 # The whole first column is skipped if we're making a concise table
                 # because the values for that column are in the first row.
                 continue
-            if (identity := identities[rowId][colId]) is not None:
+            if (identity := identities[rowId][colId][0]) is not None:
                 if args.addZeroes:
                     append(f"{identity:.{args.digits}f}")
                 else:
@@ -730,7 +756,7 @@ def htmlTable(
         bestIdentity = -1.0
         for colId in colReads:
             if (
-                identity := identities[rowId][colId]
+                identity := identities[rowId][colId][0]
             ) is not None and identity > bestIdentity:
                 bestIdentity = identity
 
@@ -781,7 +807,7 @@ def htmlTable(
                 append(f'<td class="empty">{EMPTY_CELL}</td>')
                 continue
 
-            identity = identities[rowId][colId]
+            identity, numerator, denominator = identities[rowId][colId]
 
             append(
                 '      <td class="nt-identity %s">'
@@ -819,6 +845,12 @@ def htmlTable(
                         f"<br/>CC:{match['noCoverageCount']:,}"
                         f"<br/>C?:{match['noCoverageNoCoverageCount']:,}"
                     )
+
+            if args.showNumerator:
+                append(f"<br/>NM:{numerator:,}")
+
+            if args.showDenominator:
+                append(f"<br/>DN:{denominator:,}")
 
             append("      </td>")
         append("    </tr>")
@@ -877,24 +909,26 @@ def main():
     parser.add_argument(
         "--identityDenominator",
         default="max",
-        choices=("min", "max", "row"),
+        choices=("intersection", "min", "max", "row"),
         help=(
-            "The denominator to use when computing nucleotide identity. "
-            "The denominator is always the number of nucleotides in the sequence "
-            "not counting gap or non-coverage characters. The question is which "
-            "sequence to base this on. If you specify 'min' ('max') the minimum "
-            "(maximum) nucleotide count of the two sequences will be used, and the "
-            "identity values in the table will be symmetric. Using 'row' will use "
-            "the count from the row of the table for the denominator, and identity "
-            "values between pairs will (in general) NOT be symmetric. The conservative "
-            "choice is 'max', in which case when a very short sequence that is matched "
-            "against a long one, identity values will be low. To allow short sequences "
-            "to have identity values for the region they match in a longer second "
-            "sequence, use 'min'. To see identity values for both possible "
-            "denominators, use 'row'. In that case, as you look along a row of the "
-            "output table, the denominator of the identity fraction (or percentage, "
-            "if --percent was used) has come from the length of the seqeunce in that "
-            "row."
+            "The denominator to use when computing nucleotide identity. The "
+            "denominator always excludes gap or non-coverage characters. The question "
+            "is: which sites should be included in the count. If you specify 'min' "
+            "('max') the minimum (maximum) nucleotide count of the two sequences will "
+            "be used, and the identity values in the table will be symmetric. Using "
+            "'row' will use the count from the row of the table for the denominator, "
+            "and identity values between pairs will (in general) NOT be symmetric. If "
+            "you use 'intersection', only sites that both have a nucleotide symbol "
+            "will be counted (this is similar to 'min' but only includes sites where "
+            "the longer sequence has nucleotides where the shorter one does) and the "
+            "values will be symmetric. Arguably, the conservative choice is 'max', in "
+            "which case when a very short sequence that is matched against a long one, "
+            "identity values will be low. To allow short sequences to have identity "
+            "values for the region they match in a longer second sequence, use 'min'. "
+            "To see identity values for both possible denominators, use 'row'. In that "
+            "case, as you look along a row of the output table, the denominator of the "
+            "identity fraction (or percentage, if --percent was used) has come from "
+            "the length of the seqeunce in that row."
         ),
     )
 
@@ -963,6 +997,18 @@ def main():
             "If given, show the number of ambiguous characters in sequences (this "
             "includes the N count, which can be shown separately via --showNs)."
         ),
+    )
+
+    parser.add_argument(
+        "--showNumerator",
+        action="store_true",
+        help="If given, show the numerator used to compute the identity fraction.",
+    )
+
+    parser.add_argument(
+        "--showDenominator",
+        action="store_true",
+        help="If given, show the denominator used to compute the identity fraction.",
     )
 
     parser.add_argument(
